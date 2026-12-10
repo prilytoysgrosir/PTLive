@@ -1,0 +1,70 @@
+name: Build Prily Toys LIVE APK v2.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Prily_Toys_LIVE_v2.0.zip'
+      - 'google-services.json'
+      - '.github/workflows/main.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Android SDK and accept licenses
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 'latest'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract project and configure Firebase
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="Prily_Toys_LIVE_v2.0.zip"
+          test -f "$ZIP_FILE" || { echo "::error::ZIP proyek tidak ditemukan: $ZIP_FILE"; exit 1; }
+          test -f "google-services.json" || { echo "::error::google-services.json tidak ditemukan di root repository"; exit 1; }
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+          PROJECT_SETTINGS="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          test -n "$PROJECT_SETTINGS" || { echo "::error::settings.gradle.kts tidak ditemukan dalam ZIP"; exit 1; }
+          PROJECT_DIR="$(dirname "$PROJECT_SETTINGS")"
+          test -f "$PROJECT_DIR/app/build.gradle.kts" || { echo "::error::app/build.gradle.kts tidak ditemukan"; exit 1; }
+          cp google-services.json "$PROJECT_DIR/app/google-services.json"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+
+      - name: Build debug APK
+        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Prily-Toys-LIVE-v2.0-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
