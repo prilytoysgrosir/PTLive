@@ -1,0 +1,93 @@
+name: Build Prily Toys LIVE APK v2.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Prily_Toys_LIVE_v2.0.zip'
+      - 'Prily_Toys_LIVE_v2.0_NAMA_APLIKASI.zip'
+      - 'google-services.json'
+      - '.github/workflows/main.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # GitHub's Ubuntu runner already includes Android SDK command-line tools.
+      # Avoid setup-android's deprecated "tools" package installation.
+      - name: Configure preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -d "$SDK" || { echo "::error::Android SDK tidak ditemukan di $SDK"; exit 1; }
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "sdk.dir=$SDK" > "$GITHUB_WORKSPACE/local.properties"
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract project and configure Firebase file
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "Prily_Toys_LIVE_v2.0.zip" ]; then
+            ZIP_FILE="Prily_Toys_LIVE_v2.0.zip"
+          elif [ -f "Prily_Toys_LIVE_v2.0_NAMA_APLIKASI.zip" ]; then
+            ZIP_FILE="Prily_Toys_LIVE_v2.0_NAMA_APLIKASI.zip"
+          else
+            echo "::error::ZIP v2.0 tidak ditemukan di root repository"
+            exit 1
+          fi
+          test -f "google-services.json" || { echo "::error::google-services.json tidak ditemukan di root repository"; exit 1; }
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+          PROJECT_SETTINGS="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          test -n "$PROJECT_SETTINGS" || { echo "::error::settings.gradle.kts tidak ditemukan dalam ZIP"; exit 1; }
+          PROJECT_DIR="$(dirname "$PROJECT_SETTINGS")"
+          test -f "$PROJECT_DIR/app/build.gradle.kts" || { echo "::error::app/build.gradle.kts tidak ditemukan"; exit 1; }
+          cp google-services.json "$PROJECT_DIR/app/google-services.json"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          echo "Proyek siap dibangun: $PROJECT_DIR"
+
+      - name: Build debug APK
+        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Prily-Toys-LIVE-v2.0-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
