@@ -30,13 +30,26 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '14742923'
+          accept-android-sdk-licenses: false
+          log-accepted-android-sdk-licenses: false
+          packages: ''
 
-      - name: Install required SDK packages
-        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set -e
+          yes | sdkmanager --licenses
+          sdkmanager --version
 
-      - name: Extract Android project and configure Firebase file
+      - name: Install required Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract project and configure Firebase file
         shell: bash
         run: |
           set -euo pipefail
@@ -46,13 +59,14 @@ jobs:
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
           PROJECT_SETTINGS="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          test -n "$PROJECT_SETTINGS" || { echo "::error::settings.gradle.kts tidak ditemukan dalam ZIP"; exit 1; }
           PROJECT_DIR="$(dirname "$PROJECT_SETTINGS")"
-          test -n "$PROJECT_DIR" || { echo "::error::settings.gradle.kts tidak ditemukan"; exit 1; }
+          test -f "$PROJECT_DIR/app/build.gradle.kts" || { echo "::error::app/build.gradle.kts tidak ditemukan"; exit 1; }
           mkdir -p "$PROJECT_DIR/app"
           cp google-services.json "$PROJECT_DIR/app/google-services.json"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-          echo "Project: $PROJECT_DIR"
+          echo "Proyek siap dibangun: $PROJECT_DIR"
 
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
