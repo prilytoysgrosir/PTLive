@@ -15,7 +15,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,6 +27,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses
 
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
@@ -42,21 +44,18 @@ jobs:
             find . -maxdepth 3 -type f
             exit 1
           fi
-
           echo "ZIP ditemukan: $ZIP_FILE"
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
-
-          PROJECT_DIR="$(find extracted -name settings.gradle.kts -type f -printf '%h\\n' | head -n 1)"
+          PROJECT_DIR="$(find extracted -name settings.gradle.kts -type f -printf '%h\n' | head -n 1)"
           if [ -z "$PROJECT_DIR" ]; then
-            PROJECT_DIR="$(find extracted -name settings.gradle -type f -printf '%h\\n' | head -n 1)"
+            PROJECT_DIR="$(find extracted -name settings.gradle -type f -printf '%h\n' | head -n 1)"
           fi
           if [ -z "$PROJECT_DIR" ]; then
             echo "::error::settings.gradle(.kts) tidak ditemukan di dalam ZIP."
             find extracted -maxdepth 5 -type f | head -n 150
             exit 1
           fi
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Proyek Android ditemukan: $PROJECT_DIR"
 
