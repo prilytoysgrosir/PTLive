@@ -1,10 +1,11 @@
-name: Build Prily Toys LIVE APK v3.14
+name: Build Prily Toys LIVE APK v3.15
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - '**'
+      - 'Prily_Toys_LIVE_v3.15_SCAN_NOTA.zip'
+      - '.github/workflows/main.yml'
 
 permissions:
   contents: read
@@ -15,62 +16,44 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Locate and extract Android source ZIP
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Extract Android source ZIP
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$(find . -maxdepth 2 -type f -iname '*.zip' -not -path './.git/*' -print -quit)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo 'ERROR: Tidak ada file ZIP source aplikasi di repository.'
-            exit 1
-          fi
-          echo "Source ZIP ditemukan: $ZIP_FILE"
-          DEST="$RUNNER_TEMP/prily_android_source"
+          ZIP_FILE='Prily_Toys_LIVE_v3.15_SCAN_NOTA.zip'
+          test -f "$ZIP_FILE" || { echo "Source ZIP tidak ditemukan: $ZIP_FILE"; ls -la; exit 1; }
+          DEST="$RUNNER_TEMP/prily_v315"
           mkdir -p "$DEST"
           unzip -q "$ZIP_FILE" -d "$DEST"
-
-          SETTINGS_FILE="$(find "$DEST" -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) -not -path '*/build/*' -print -quit)"
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo 'ERROR: ZIP sudah diekstrak, tetapi settings.gradle/settings.gradle.kts tidak ditemukan.'
-            echo 'Isi ZIP tidak dikenali sebagai proyek Gradle Android.'
-            find "$DEST" -maxdepth 4 -type f | head -80
-            exit 1
-          fi
-
+          SETTINGS_FILE="$(find "$DEST" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          test -n "$SETTINGS_FILE" || { echo 'settings.gradle(.kts) tidak ditemukan dalam ZIP'; find "$DEST" -maxdepth 5 -type f | head -100; exit 1; }
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Proyek Android ditemukan: $PROJECT_DIR"
-          printf 'sdk.dir=%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}" > "$PROJECT_DIR/local.properties"
-
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          echo "Proyek ditemukan: $PROJECT_DIR"
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Build APK
         run: gradle -p "$PROJECT_DIR" --no-daemon assembleDebug
-
       - name: Verify APK
         shell: bash
         run: |
           set -euo pipefail
-          APK_FILE="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit 2>/dev/null || true)"
-          if [ -z "$APK_FILE" ]; then
-            echo 'ERROR: APK tidak ditemukan setelah proses build.'
-            exit 1
-          fi
+          APK_FILE="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit)"
+          test -n "$APK_FILE"
           echo "APK berhasil dibuat: $APK_FILE"
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Prily-Toys-LIVE-v3.14-APK
+          name: Prily-Toys-LIVE-v3.15-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
