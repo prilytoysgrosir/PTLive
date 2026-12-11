@@ -1,4 +1,4 @@
-name: Build Prily Toys LIVE APK v3.14 (Fix Gradle Directory)
+name: Build Prily Toys LIVE APK v3.14 (Fix Project Detection)
 
 on:
   workflow_dispatch:
@@ -31,17 +31,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SETTINGS_FILE="$(find . -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) \
-            -not -path './.git/*' -not -path '*/build/*' -print -quit)"
+
+          SETTINGS_FILE="$(find . -type f -name 'settings.gradle' -not -path './.git/*' -not -path '*/build/*' -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo 'ERROR: settings.gradle/settings.gradle.kts tidak ditemukan.'
-            echo 'Pastikan isi folder proyek Android sudah diunggah ke repository.'
+            SETTINGS_FILE="$(find . -type f -name 'settings.gradle.kts' -not -path './.git/*' -not -path '*/build/*' -print -quit)"
+          fi
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo 'ERROR: settings.gradle atau settings.gradle.kts tidak ditemukan.'
+            echo 'Pastikan folder proyek Android sudah diekstrak dan diunggah ke repository.'
+            echo 'Contoh: PrilyToysLIVE_Android/settings.gradle.kts'
             exit 1
           fi
+
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Gradle project ditemukan di: $PROJECT_DIR"
-          echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > "$PROJECT_DIR/local.properties"
+          printf 'sdk.dir=%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}" > "$PROJECT_DIR/local.properties"
 
       - name: Build APK
         run: gradle -p "$PROJECT_DIR" --no-daemon assembleDebug
@@ -50,9 +56,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK_FILE="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit)"
+          APK_DIR="$PROJECT_DIR/app/build/outputs/apk/debug"
+          APK_FILE="$(find "$APK_DIR" -type f -name '*.apk' -print -quit 2>/dev/null || true)"
           if [ -z "$APK_FILE" ]; then
-            echo 'ERROR: APK tidak ditemukan setelah proses build.'
+            echo "ERROR: APK tidak ditemukan di $APK_DIR"
             exit 1
           fi
           echo "APK berhasil dibuat: $APK_FILE"
