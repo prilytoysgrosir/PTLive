@@ -1,4 +1,4 @@
-name: Build Prily Toys LIVE APK v3.15
+name: Build Prily Toys LIVE APK v3.15 - Scan Nota
 
 on:
   workflow_dispatch:
@@ -12,6 +12,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,40 +29,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDKMANAGER="${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager | head -n 1)"
-          fi
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          SDK_ROOT="$ANDROID_SDK_ROOT"
+          test -d "$SDK_ROOT" || { echo "Android SDK tidak ditemukan: $SDK_ROOT"; exit 1; }
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER" || { echo 'sdkmanager tidak ditemukan'; exit 1; }
+          echo "sdkmanager: $SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses
+          yes | "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          set -o pipefail
 
-      - name: Find and extract Android source ZIP
+      - name: Locate Android Gradle project
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Tidak ada file ZIP di folder utama repository."
-            ls -la
-            exit 1
-          fi
-          echo "ZIP ditemukan: $ZIP_FILE"
-          mkdir -p extracted_source
-          unzip -q "$ZIP_FILE" -d extracted_source
-          SETTINGS_FILE="$(find extracted_source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          SETTINGS_FILE="$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path './.git/*' -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: ZIP berhasil diekstrak, tetapi settings.gradle/settings.gradle.kts tidak ditemukan."
-            find extracted_source -maxdepth 4 -type f | head -n 100
-            exit 1
+            ZIP_FILE='Prily_Toys_LIVE_v3.15_SOURCE_SCAN_NOTA.zip'
+            if [ -f "$ZIP_FILE" ]; then
+              mkdir -p "$RUNNER_TEMP/prily_v315_source"
+              unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/prily_v315_source"
+              SETTINGS_FILE="$(find "$RUNNER_TEMP/prily_v315_source" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+            fi
           fi
+          test -n "$SETTINGS_FILE" || { echo 'Source Android tidak ditemukan. Upload folder source yang berisi settings.gradle.kts atau ZIP SOURCE_SCAN_NOTA.'; find . -maxdepth 3 -type f | sort | head -100; exit 1; }
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > "$PROJECT_DIR/local.properties"
           echo "Proyek Android ditemukan di: $PROJECT_DIR"
-
-          # Gunakan konfigurasi Firebase repository bila tersedia dan belum ada di modul app.
-          if [ -f "$GITHUB_WORKSPACE/google-services.json" ] && [ -d "$PROJECT_DIR/app" ] && [ ! -f "$PROJECT_DIR/app/google-services.json" ]; then
-            cp "$GITHUB_WORKSPACE/google-services.json" "$PROJECT_DIR/app/google-services.json"
-          fi
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -67,25 +64,19 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: gradle --no-daemon assembleDebug
+        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
       - name: Verify APK
         shell: bash
         run: |
           set -euo pipefail
-          APK_FILE="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
-          if [ -z "$APK_FILE" ]; then
-            echo "ERROR: APK tidak ditemukan setelah proses build."
-            exit 1
-          fi
-          mkdir -p "$GITHUB_WORKSPACE/apk-output"
-          cp "$APK_FILE" "$GITHUB_WORKSPACE/apk-output/Prily-Toys-LIVE-v3.15-debug.apk"
-          echo "APK berhasil dibuat: $APK_FILE"
+          APK_FILE="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit)"
+          test -n "$APK_FILE" || { echo 'APK tidak ditemukan setelah build.'; exit 1; }
+          echo "APK siap: $APK_FILE"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Prily-Toys-LIVE-v3.15-APK
-          path: apk-output/Prily-Toys-LIVE-v3.15-debug.apk
+          name: Prily-Toys-LIVE-v3.15-SCAN-NOTA-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
