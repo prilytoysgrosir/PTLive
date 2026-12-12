@@ -37,7 +37,11 @@ jobs:
             echo "sdkmanager tidak ditemukan di $ANDROID_HOME/cmdline-tools"
             exit 1
           fi
-          chmod +x "$SDKMANAGER"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager ditemukan tetapi tidak memiliki izin eksekusi: $SDKMANAGER"
+            ls -l "$SDKMANAGER"
+            exit 1
+          fi
           echo "sdkmanager=$SDKMANAGER" >> "$GITHUB_OUTPUT"
           echo "Menggunakan: $SDKMANAGER"
 
@@ -47,12 +51,13 @@ jobs:
           SDKMANAGER: ${{ steps.sdk.outputs.sdkmanager }}
         run: |
           set -euo pipefail
-          # Kirim jawaban Y yang cukup untuk semua lisensi yang ditampilkan.
-          # Ini menghindari SIGPIPE dari perintah 'yes' yang sebelumnya gagal.
-          for i in $(seq 1 30); do printf 'y\n'; done | "$SDKMANAGER" --licenses
-          echo "Penerimaan lisensi selesai."
+          # Kirim jawaban Y terbatas; tanpa chmod dan tanpa pipe dari yes.
+          yes_input="$(mktemp)"
+          for i in $(seq 1 40); do printf 'y\n' >> "$yes_input"; done
+          "$SDKMANAGER" --licenses < "$yes_input"
+          rm -f "$yes_input"
 
-      - name: Install only required Android SDK packages
+      - name: Install required Android SDK packages
         shell: bash
         env:
           SDKMANAGER: ${{ steps.sdk.outputs.sdkmanager }}
@@ -78,7 +83,7 @@ jobs:
           mkdir -p "$DEST"
           unzip -q "$ZIP_FILE" -d "$DEST"
 
-          SETTINGS_FILE="$(find "$DEST" -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print -quit)"
+          SETTINGS_FILE="$(find "$DEST" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
             echo "settings.gradle atau settings.gradle.kts tidak ditemukan."
             find "$DEST" -maxdepth 5 -type f | head -100
@@ -87,7 +92,7 @@ jobs:
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          printf 'sdk.dir=%s\\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
           echo "Project ditemukan: $PROJECT_DIR"
 
       - name: Set up Gradle
