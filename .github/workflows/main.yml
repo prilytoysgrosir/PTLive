@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Prily_Toys_LIVE_v4.1_SOURCE.zip'
+      - 'Prily_Toys_LIVE_v4.1_SOURCE_REVISED.zip'
       - '.github/workflows/main.yml'
 
 permissions:
@@ -27,40 +27,42 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK manager
+      - name: Find Android SDK manager
         id: sdk
         shell: bash
         run: |
           set -euo pipefail
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager tidak ditemukan di $ANDROID_HOME/cmdline-tools"
+            echo "ERROR: sdkmanager tidak ditemukan."
+            find "$ANDROID_HOME" -maxdepth 4 -type f -name sdkmanager -print || true
             exit 1
           fi
           if [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager ditemukan tetapi tidak memiliki izin eksekusi: $SDKMANAGER"
+            echo "ERROR: sdkmanager tidak memiliki izin eksekusi: $SDKMANAGER"
             ls -l "$SDKMANAGER"
             exit 1
           fi
-          echo "sdkmanager=$SDKMANAGER" >> "$GITHUB_OUTPUT"
-          echo "Menggunakan: $SDKMANAGER"
+          echo "path=$SDKMANAGER" >> "$GITHUB_OUTPUT"
+          echo "sdkmanager ditemukan: $SDKMANAGER"
 
       - name: Accept Android SDK licenses
         shell: bash
         env:
-          SDKMANAGER: ${{ steps.sdk.outputs.sdkmanager }}
+          SDKMANAGER: ${{ steps.sdk.outputs.path }}
         run: |
           set -euo pipefail
-          # Kirim jawaban Y terbatas; tanpa chmod dan tanpa pipe dari yes.
-          yes_input="$(mktemp)"
-          for i in $(seq 1 40); do printf 'y\n' >> "$yes_input"; done
-          "$SDKMANAGER" --licenses < "$yes_input"
-          rm -f "$yes_input"
+          # Berikan jawaban Y melalui file input. Tidak memakai chmod,
+          # setup-android, atau pipe 'yes' yang pernah memicu Broken pipe.
+          RESPONSES="$RUNNER_TEMP/android-sdk-license-answers.txt"
+          for i in $(seq 1 50); do printf 'y\n'; done > "$RESPONSES"
+          "$SDKMANAGER" --licenses < "$RESPONSES"
+          echo "Lisensi Android SDK selesai diproses."
 
       - name: Install required Android SDK packages
         shell: bash
         env:
-          SDKMANAGER: ${{ steps.sdk.outputs.sdkmanager }}
+          SDKMANAGER: ${{ steps.sdk.outputs.path }}
         run: |
           set -euo pipefail
           "$SDKMANAGER" --install \
@@ -68,55 +70,67 @@ jobs:
             'platforms;android-35' \
             'build-tools;35.0.0'
 
-      - name: Extract Prily Toys LIVE v4.1 source
+      - name: Extract revised v4.1 source
+        id: source
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE='Prily_Toys_LIVE_v4.1_SOURCE.zip'
+          ZIP_FILE="Prily_Toys_LIVE_v4.1_SOURCE_REVISED.zip"
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "Source ZIP tidak ditemukan: $ZIP_FILE"
+            echo "ERROR: $ZIP_FILE tidak ditemukan di root repository."
             ls -la
             exit 1
           fi
 
-          DEST="$RUNNER_TEMP/prily_v41"
+          DEST="$RUNNER_TEMP/prily-v41-source"
           mkdir -p "$DEST"
           unzip -q "$ZIP_FILE" -d "$DEST"
 
           SETTINGS_FILE="$(find "$DEST" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "settings.gradle atau settings.gradle.kts tidak ditemukan."
+            echo "ERROR: settings.gradle(.kts) tidak ditemukan dalam ZIP."
             find "$DEST" -maxdepth 5 -type f | head -100
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "ERROR: file konfigurasi modul app tidak ditemukan di $PROJECT_DIR"
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-          echo "Project ditemukan: $PROJECT_DIR"
+          echo "Source Android ditemukan: $PROJECT_DIR"
+          echo "Isi direktori:"
+          ls -la "$PROJECT_DIR"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
-      - name: Find APK
+      - name: Verify APK and version
         id: apk
         shell: bash
         run: |
           set -euo pipefail
           APK_FILE="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
           if [ -z "$APK_FILE" ]; then
-            echo "APK debug tidak ditemukan."
+            echo "ERROR: APK debug tidak ditemukan."
             exit 1
           fi
           echo "path=$APK_FILE" >> "$GITHUB_OUTPUT"
-          echo "APK ditemukan: $APK_FILE"
+          ls -lh "$APK_FILE"
+          echo "APK v4.1 berhasil dibangun."
 
-      - name: Upload APK artifact
+      - name: Upload v4.1 APK
         uses: actions/upload-artifact@v4
         with:
           name: Prily-Toys-LIVE-v4.1-APK
