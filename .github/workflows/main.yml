@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Prily_Toys_LIVE_v4.2_SOURCE_SDK_FIX.zip'
+      - '*.zip'
       - '.github/workflows/build-v42.yml'
 
 permissions:
@@ -47,17 +47,30 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Extract Prily Toys LIVE v4.2 source
+      - name: Find and extract Prily Toys LIVE v4.2 source
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE='Prily_Toys_LIVE_v4.2_SOURCE_SDK_FIX.zip'
-          test -f "$ZIP_FILE" || { echo "Source ZIP tidak ditemukan: $ZIP_FILE"; ls -la; exit 1; }
+          mapfile -t ZIP_FILES < <(find . -maxdepth 1 -type f -name 'Prily_Toys_LIVE_v4.2_SOURCE*.zip' -printf '%f\n' | sort)
+          if [ "${#ZIP_FILES[@]}" -eq 0 ]; then
+            echo "Tidak ditemukan ZIP source v4.2 di root repository."
+            echo "File ZIP yang tersedia:"
+            find . -maxdepth 1 -type f -name '*.zip' -printf '%f\n' || true
+            exit 1
+          fi
+          if [ "${#ZIP_FILES[@]}" -gt 1 ]; then
+            echo "Ditemukan lebih dari satu ZIP source v4.2:"
+            printf ' - %s\n' "${ZIP_FILES[@]}"
+            echo "Sisakan hanya satu ZIP source v4.2 agar build tidak ambigu."
+            exit 1
+          fi
+          ZIP_FILE="${ZIP_FILES[0]}"
+          echo "Menggunakan source: $ZIP_FILE"
           DEST="$RUNNER_TEMP/prily_v42"
           mkdir -p "$DEST"
           unzip -q "$ZIP_FILE" -d "$DEST"
           SETTINGS_FILE="$(find "$DEST" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          test -n "$SETTINGS_FILE" || { echo 'settings.gradle(.kts) tidak ditemukan'; find "$DEST" -maxdepth 5 -type f | head -100; exit 1; }
+          test -n "$SETTINGS_FILE" || { echo 'settings.gradle(.kts) tidak ditemukan dalam ZIP'; find "$DEST" -maxdepth 5 -type f | head -100; exit 1; }
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > "$PROJECT_DIR/local.properties"
