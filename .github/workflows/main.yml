@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Prily_Toys_LIVE_v4.2_SOURCE.zip'
+      - 'Prily_Toys_LIVE_v4.2_SOURCE_SDK_FIX.zip'
       - '.github/workflows/build-v42.yml'
 
 permissions:
@@ -51,16 +51,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE='Prily_Toys_LIVE_v4.2_SOURCE.zip'
+          ZIP_FILE='Prily_Toys_LIVE_v4.2_SOURCE_SDK_FIX.zip'
           test -f "$ZIP_FILE" || { echo "Source ZIP tidak ditemukan: $ZIP_FILE"; ls -la; exit 1; }
           DEST="$RUNNER_TEMP/prily_v42"
           mkdir -p "$DEST"
           unzip -q "$ZIP_FILE" -d "$DEST"
           SETTINGS_FILE="$(find "$DEST" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          test -n "$SETTINGS_FILE" || { echo 'settings.gradle(.kts) tidak ditemukan'; exit 1; }
+          test -n "$SETTINGS_FILE" || { echo 'settings.gradle(.kts) tidak ditemukan'; find "$DEST" -maxdepth 5 -type f | head -100; exit 1; }
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          printf 'sdk.dir=%s\\n' "$ANDROID_SDK_ROOT" > "$PROJECT_DIR/local.properties"
+          printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > "$PROJECT_DIR/local.properties"
           echo "Proyek Android ditemukan: $PROJECT_DIR"
 
       - name: Set up Gradle 8.9
