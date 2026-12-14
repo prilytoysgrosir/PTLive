@@ -1,11 +1,11 @@
-name: Build Prily Toys LIVE v5.2.3 APK
+name: Build Prily Toys LIVE v5.2.4 APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'Prily_Toys_LIVE_v5.2.3_SOURCE*.zip'
-      - '.github/workflows/build-v523.yml'
+      - 'Prily_Toys_LIVE_v5.2.4_SOURCE*.zip'
+      - '.github/workflows/build-v524.yml'
 
 permissions:
   contents: read
@@ -40,22 +40,22 @@ jobs:
           set -o pipefail
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Find and extract v5.2.3 source
+      - name: Find and extract v5.2.4 source
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t ZIP_FILES < <(find . -maxdepth 1 -type f -name 'Prily_Toys_LIVE_v5.2.3_SOURCE*.zip' -printf '%f\n' | sort)
+          mapfile -t ZIP_FILES < <(find . -maxdepth 1 -type f -name 'Prily_Toys_LIVE_v5.2.4_SOURCE*.zip' -printf '%f\n' | sort)
           if [ "${#ZIP_FILES[@]}" -ne 1 ]; then
-            echo "Harus ada tepat satu ZIP source v5.2 di root repository."
+            echo "Harus ada tepat satu ZIP source v5.2.4 di root repository."
             echo "ZIP yang ditemukan:"
             printf ' - %s\n' "${ZIP_FILES[@]:-Tidak ada}"
             echo "Semua ZIP di root:"
-            find . -maxdepth 1 -type f -name 'Prily_Toys_LIVE_v5.2.3_SOURCE*.zip' -printf '%f\n' || true
+            find . -maxdepth 1 -type f -name 'Prily_Toys_LIVE_v5.2.4_SOURCE*.zip' -printf '%f\n' || true
             exit 1
           fi
           ZIP_FILE="${ZIP_FILES[0]}"
           echo "Menggunakan source: $ZIP_FILE"
-          DEST="$RUNNER_TEMP/prily_v523"
+          DEST="$RUNNER_TEMP/prily_v524"
           mkdir -p "$DEST"
           unzip -q "$ZIP_FILE" -d "$DEST"
           SETTINGS_FILE="$(find "$DEST" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
@@ -92,7 +92,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Prily-Toys-LIVE-v5.2.3-APK
+          name: Prily-Toys-LIVE-v5.2.4-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
