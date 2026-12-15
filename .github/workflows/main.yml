@@ -20,7 +20,7 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -29,21 +29,57 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Do not use android-actions/setup-android here.
-      # The failed run shows that action requested the obsolete "tools"
-      # package, which sdkmanager can no longer find.
-      - name: Locate Android SDK tools
+      - name: Find and extract v5.4 source ZIP
         shell: bash
         run: |
           set -euo pipefail
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          ZIP_FILE="$(find "$GITHUB_WORKSPACE" -maxdepth 1 -type f \
+            -iname 'Prily_Toys_LIVE_v5.4_BACK_NAV_REVISI.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::File Prily_Toys_LIVE_v5.4_BACK_NAV_REVISI.zip tidak ditemukan di root repository."
+            echo "File di root repository:"
+            ls -la "$GITHUB_WORKSPACE"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/prily-v54-source"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/prily-v54-source"
+
+          WRAPPER="$(find "$RUNNER_TEMP/prily-v54-source" -type f \
+            -name gradlew -not -path '*/.gradle/*' -print -quit)"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::ZIP berhasil diekstrak, tetapi file gradlew tidak ditemukan di dalamnya."
+            echo "Isi ZIP:"
+            find "$RUNNER_TEMP/prily-v54-source" -maxdepth 4 -type f | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && \
+             [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "::error::File settings.gradle atau settings.gradle.kts tidak ditemukan di folder project."
+            exit 1
+          fi
+          if [ ! -d "$PROJECT_DIR/app" ]; then
+            echo "::error::Folder modul app tidak ditemukan di folder project."
+            exit 1
+          fi
+
+          chmod +x "$WRAPPER"
+          printf 'PROJECT_DIR=%s\n' "$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Source project ditemukan: $PROJECT_DIR"
+
+      - name: Locate Android SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f \
+            -name sdkmanager -print -quit)"
           if [ -z "$SDKMANAGER" ]; then
-            echo "::error::Android SDK command-line tools / sdkmanager tidak ditemukan."
+            echo "::error::sdkmanager tidak ditemukan pada runner."
             exit 1
           fi
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           "$SDKMANAGER" --version
 
       - name: Accept Android SDK licenses
@@ -61,28 +97,11 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Locate project and Gradle wrapper
+      - name: Configure local Android SDK path
         shell: bash
         run: |
           set -euo pipefail
-          WRAPPER="$(find . -type f -name gradlew -not -path '*/.gradle/*' -print -quit)"
-          if [ -z "$WRAPPER" ]; then
-            echo "::error::File gradlew tidak ditemukan. Pastikan source Android sudah diekstrak ke repository."
-            exit 1
-          fi
-          PROJECT_DIR="$(dirname "$WRAPPER")"
-          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            echo "::error::settings.gradle atau settings.gradle.kts tidak ditemukan di $PROJECT_DIR."
-            exit 1
-          fi
-          if [ ! -d "$PROJECT_DIR/app" ]; then
-            echo "::error::Modul app tidak ditemukan di $PROJECT_DIR."
-            exit 1
-          fi
-          chmod +x "$WRAPPER"
-          printf 'PROJECT_DIR=%s\n' "$PROJECT_DIR" >> "$GITHUB_ENV"
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-          echo "Project Android: $PROJECT_DIR"
 
       - name: Build debug APK
         shell: bash
@@ -98,12 +117,13 @@ jobs:
           APK_DIR="$PROJECT_DIR/app/build/outputs/apk/debug"
           APK="$(find "$APK_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           if [ -z "$APK" ]; then
-            echo "::error::APK tidak ditemukan pada $APK_DIR."
+            echo "::error::Build selesai tetapi APK tidak ditemukan."
             exit 1
           fi
-          echo "APK berhasil dibuat: $APK"
-          if [ -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]; then
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          echo "APK ditemukan: $APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify "$APK"
           fi
 
       - name: Upload debug APK
