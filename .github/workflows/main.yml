@@ -3,123 +3,99 @@ name: Build Prily Toys LIVE v5.4
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
-      - 'Prily_Toys_LIVE_v5.4_SOURCE_MENU_SEARCH_REVISI.zip'
-      - '.github/workflows/main.yml'
+      - "**/*.kt"
+      - "**/*.java"
+      - "**/*.xml"
+      - "**/*.gradle"
+      - "**/*.gradle.kts"
+      - "**/*.properties"
+      - ".github/workflows/build-v54.yml"
 
 permissions:
   contents: read
 
-concurrency:
-  group: prily-toys-live-v54
-  cancel-in-progress: true
-
 jobs:
-  build-debug-apk:
-    name: Build Android Debug APK v5.4
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+  build:
+    name: Build APK v5.4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
 
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK components
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses
+          set -o pipefail
+
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Locate Android project
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-          yes | sdkmanager --licenses >/dev/null
-
-      - name: Check source ZIP
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          ZIP_FILE="Prily_Toys_LIVE_v5.4_SOURCE_MENU_SEARCH_REVISI.zip"
-
-          if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "::error::ZIP source tidak ditemukan di root repository: $ZIP_FILE"
-            echo "Pastikan ZIP diunggah ke halaman utama repository, bukan hanya berada di dalam folder."
-            exit 1
-          fi
-
-          DEST="$RUNNER_TEMP/prily-v54-source"
-          mkdir -p "$DEST"
-          unzip -q "$ZIP_FILE" -d "$DEST"
-
-          SETTINGS_FILE="$(find "$DEST" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          if [[ -z "$SETTINGS_FILE" ]]; then
+          SETTINGS="$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path "*/.gradle/*" -print -quit)"
+          if [ -z "$SETTINGS" ]; then
             echo "::error::settings.gradle atau settings.gradle.kts tidak ditemukan."
             exit 1
           fi
-
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-
-          if [[ ! -f "$PROJECT_DIR/app/build.gradle.kts" && ! -f "$PROJECT_DIR/app/build.gradle" ]]; then
-            echo "::error::File Gradle modul app tidak ditemukan."
+          PROJECT_DIR="$(dirname "$SETTINGS")"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "::error::Konfigurasi modul app tidak ditemukan di $PROJECT_DIR/app."
             exit 1
           fi
-
-          if [[ ! -f "$PROJECT_DIR/app/google-services.json" ]]; then
-            echo "::error::app/google-services.json tidak ditemukan. Periksa ZIP source Firebase."
-            exit 1
-          fi
-
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > "$PROJECT_DIR/local.properties"
+          echo "Project ditemukan: $PROJECT_DIR"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
-      - name: Check Gradle tasks
-        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace tasks --all
+      - name: Build debug APK
+        shell: bash
+        run: |
+          gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
-      - name: Build Debug APK
-        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
-
-      - name: Verify APK
-        id: verify
+      - name: Verify APK exists and signature
         shell: bash
         run: |
           set -euo pipefail
-          APK_DIR="$PROJECT_DIR/app/build/outputs/apk/debug"
-          APK_FILE="$(find "$APK_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
-
-          if [[ -z "$APK_FILE" ]]; then
+          APK="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -type f -name "*.apk" -print -quit)"
+          if [ -z "$APK" ]; then
             echo "::error::APK tidak ditemukan setelah proses build."
             exit 1
           fi
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify "$APK"
+          echo "APK berhasil dibuat dan tanda tangannya valid: $APK"
 
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" verify --verbose "$APK_FILE"
-          sha256sum "$APK_FILE" | tee "$RUNNER_TEMP/apk-sha256.txt"
-          echo "apk_file=$APK_FILE" >> "$GITHUB_OUTPUT"
-
-      - name: Upload APK v5.4
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Prily-Toys-LIVE-v5.4-APK
-          path: ${{ steps.verify.outputs.apk_file }}
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload SHA-256 checksum
-        uses: actions/upload-artifact@v4
-        with:
-          name: Prily-Toys-LIVE-v5.4-SHA256
-          path: ${{ runner.temp }}/apk-sha256.txt
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
