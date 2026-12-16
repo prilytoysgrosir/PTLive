@@ -1,0 +1,80 @@
+name: Deploy Prily Toys LIVE PWA v5.4
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Prily_Toys_LIVE_PWA_v5.4.zip'
+      - '.github/workflows/deploy-pwa.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Extract ZIP and publish PWA
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify and extract PWA ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_FILE="$GITHUB_WORKSPACE/Prily_Toys_LIVE_PWA_v5.4.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "::error::File Prily_Toys_LIVE_PWA_v5.4.zip tidak ditemukan di root repository."
+            echo "File ZIP yang tersedia:"
+            find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -iname '*.zip' -print
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/pwa-extracted" "$GITHUB_WORKSPACE/dist"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/pwa-extracted"
+
+          INDEX_FILE="$(find "$RUNNER_TEMP/pwa-extracted" -type f -name index.html -print -quit)"
+          if [ -z "$INDEX_FILE" ]; then
+            echo "::error::index.html tidak ditemukan di dalam ZIP PWA."
+            exit 1
+          fi
+
+          PWA_DIR="$(dirname "$INDEX_FILE")"
+          for REQUIRED in manifest.webmanifest service-worker.js icons/icon-192.png icons/icon-512.png; do
+            if [ ! -f "$PWA_DIR/$REQUIRED" ]; then
+              echo "::error::File wajib tidak ditemukan: $REQUIRED"
+              exit 1
+            fi
+          done
+
+          cp -a "$PWA_DIR/." "$GITHUB_WORKSPACE/dist/"
+
+          # GitHub Pages requires an artifact that includes an index.html at its root.
+          test -s "$GITHUB_WORKSPACE/dist/index.html"
+          echo "Isi website yang akan diterbitkan:"
+          find "$GITHUB_WORKSPACE/dist" -maxdepth 2 -type f -print
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
