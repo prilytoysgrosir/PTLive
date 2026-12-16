@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -36,8 +36,7 @@ jobs:
           ZIP_FILE="$(find "$GITHUB_WORKSPACE" -maxdepth 1 -type f \
             -iname 'Prily_Toys_LIVE_v5.4_BACK_NAV_REVISI.zip' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
-            echo "::error::File Prily_Toys_LIVE_v5.4_BACK_NAV_REVISI.zip tidak ditemukan di root repository."
-            echo "File di root repository:"
+            echo "::error::ZIP source v5.4 tidak ditemukan di root repository."
             ls -la "$GITHUB_WORKSPACE"
             exit 1
           fi
@@ -45,38 +44,37 @@ jobs:
           mkdir -p "$RUNNER_TEMP/prily-v54-source"
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/prily-v54-source"
 
-          WRAPPER="$(find "$RUNNER_TEMP/prily-v54-source" -type f \
-            -name gradlew -not -path '*/.gradle/*' -print -quit)"
-          if [ -z "$WRAPPER" ]; then
-            echo "::error::ZIP berhasil diekstrak, tetapi file gradlew tidak ditemukan di dalamnya."
-            echo "Isi ZIP:"
-            find "$RUNNER_TEMP/prily-v54-source" -maxdepth 4 -type f | head -200
+          SETTINGS="$(find "$RUNNER_TEMP/prily-v54-source" -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.gradle/*' -print -quit)"
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::settings.gradle(.kts) tidak ditemukan di dalam ZIP."
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$WRAPPER")"
-          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && \
-             [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            echo "::error::File settings.gradle atau settings.gradle.kts tidak ditemukan di folder project."
+          PROJECT_DIR="$(dirname "$SETTINGS")"
+          if [ ! -f "$PROJECT_DIR/build.gradle.kts" ] && \
+             [ ! -f "$PROJECT_DIR/build.gradle" ]; then
+            echo "::error::File build.gradle(.kts) utama tidak ditemukan."
             exit 1
           fi
           if [ ! -d "$PROJECT_DIR/app" ]; then
-            echo "::error::Folder modul app tidak ditemukan di folder project."
+            echo "::error::Modul app tidak ditemukan."
             exit 1
           fi
 
-          chmod +x "$WRAPPER"
           printf 'PROJECT_DIR=%s\n' "$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Source project ditemukan: $PROJECT_DIR"
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          echo "Project Android ditemukan: $PROJECT_DIR"
 
-      - name: Locate Android SDK command-line tools
+      - name: Locate Android SDK manager
         shell: bash
         run: |
           set -euo pipefail
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f \
             -name sdkmanager -print -quit)"
           if [ -z "$SDKMANAGER" ]; then
-            echo "::error::sdkmanager tidak ditemukan pada runner."
+            echo "::error::sdkmanager tidak ditemukan pada GitHub Runner."
             exit 1
           fi
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
@@ -97,18 +95,18 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Configure local Android SDK path
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+      # Source ZIP ini memang tidak menyertakan gradlew/gradle wrapper.
+      # AGP 8.7.3 pada build.gradle.kts memerlukan Gradle 8.9.
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
-          cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
       - name: Verify APK output
         shell: bash
@@ -117,10 +115,10 @@ jobs:
           APK_DIR="$PROJECT_DIR/app/build/outputs/apk/debug"
           APK="$(find "$APK_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           if [ -z "$APK" ]; then
-            echo "::error::Build selesai tetapi APK tidak ditemukan."
+            echo "::error::APK tidak ditemukan setelah proses build."
             exit 1
           fi
-          echo "APK ditemukan: $APK"
+          echo "APK berhasil dibuat: $APK"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           if [ -x "$APKSIGNER" ]; then
             "$APKSIGNER" verify "$APK"
